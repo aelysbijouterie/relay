@@ -8,7 +8,8 @@ interface Item {
   id: string; status: 'pending' | 'created'; from_name: string | null; from_email: string | null; subject: string | null
   received_at: string | null; title: string | null; description: string | null; priority: string | null; deadline: string | null
 }
-interface Data { configured: { mail: boolean; ai: boolean }; auto: boolean; items: Item[] }
+interface Ignored { id: string; from_name: string | null; from_email: string | null; subject: string | null; received_at: string | null; description: string | null }
+interface Data { configured: { mail: boolean; ai: boolean }; auto: boolean; items: Item[]; lastRun?: string | null; ignored?: Ignored[] }
 
 const PRIORITIES = ['Urgent', 'Élevée', 'Moyenne', 'Faible']
 
@@ -76,6 +77,9 @@ export function MailSuggestionsView() {
             Toutes les heures (de 7 h à 20 h), RELAYS lit vos mails non lus, sans réponse ou marqués, et propose les actions à mener.{' '}
             {data.auto ? 'Les cartes sont créées automatiquement.' : 'Vous validez celles qui deviennent des cartes.'}
           </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            Dernier passage : {data.lastRun ? new Date(data.lastRun).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'aucun pour l’instant'}
+          </p>
         </div>
         <div className="flex gap-2">
           <button onClick={() => run('test')} disabled={!!busy} className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-xl border border-border hover:bg-muted disabled:opacity-50">
@@ -132,6 +136,20 @@ export function MailSuggestionsView() {
           </div>
         ))}
       </div>
+
+      {(data.ignored?.length ?? 0) > 0 && (
+        <details className="bg-card border border-border rounded-2xl p-4">
+          <summary className="text-sm font-semibold cursor-pointer">Mails lus mais sans carte ({data.ignored!.length}, 3 derniers jours) — et pourquoi</summary>
+          <div className="mt-3 space-y-2">
+            {data.ignored!.map(it => (
+              <div key={it.id} className="text-xs border-b border-border/60 pb-2 last:border-0">
+                <p className="truncate"><span className="font-semibold text-foreground">{it.from_name || it.from_email}</span> — {it.subject}</p>
+                <p className="text-muted-foreground">{it.received_at ? new Date(it.received_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' · ' : ''}Raison : {it.description || 'non précisée'}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       {created.length > 0 && (
         <div>

@@ -23,7 +23,15 @@ export async function GET() {
   const { data, error } = await g.supabase.from('mail_suggestions')
     .select('id, status, from_name, from_email, subject, received_at, title, description, priority, deadline, task_id')
     .eq('owner_id', g.owner.id).in('status', ['pending', 'created']).order('received_at', { ascending: false }).limit(200)
+  // Dernier passage + mails lus mais SANS carte (3 derniers jours) avec la raison : permet de vérifier ce qui est écarté.
+  const since = new Date(Date.now() - 3 * 86400000).toISOString()
+  const { data: last } = await g.supabase.from('mail_suggestions').select('created_at').eq('owner_id', g.owner.id).order('created_at', { ascending: false }).limit(1)
+  const { data: ignored } = await g.supabase.from('mail_suggestions')
+    .select('id, from_name, from_email, subject, received_at, description')
+    .eq('owner_id', g.owner.id).eq('status', 'none').not('subject', 'is', null).gte('created_at', since).order('received_at', { ascending: false }).limit(80)
   return NextResponse.json({
+    lastRun: last?.[0]?.created_at ?? null,
+    ignored: ignored ?? [],
     configured: { mail: !!imapConfig(), ai: !!process.env.GEMINI_API_KEY },
     auto: process.env.MAIL_AUTO_CREATE === 'true',
     items: error ? [] : data ?? [],

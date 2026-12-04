@@ -126,11 +126,15 @@ export async function runMailScan(supabase: SupabaseClient, opts: ScanOptions = 
   const fresh = mails.filter(m => !seenIds.has(m.messageId))
 
   const toAnalyse: RawMail[] = []
-  const noneRows: { message_id: string; owner_id: string; status: string; received_at: string }[] = []
+  // Mails sans carte : on garde l'expéditeur, le sujet et la RAISON, pour pouvoir vérifier ce qui est écarté (page « Mails à traiter »).
+  type NoneRow = { message_id: string; owner_id: string; status: string; received_at: string; from_name: string; from_email: string; subject: string; description: string }
+  const noneRow = (m: RawMail, reason: string): NoneRow => ({ message_id: m.messageId, owner_id: owner!.id, status: 'none', received_at: m.date.toISOString(), from_name: m.fromName, from_email: m.fromEmail, subject: m.subject.slice(0, 300), description: reason })
+  const noneRows: NoneRow[] = []
   for (const m of fresh) {
-    if (skipReason(m, process.env.MAIL_IMAP_USER ?? '', exclude)) {
+    const why = skipReason(m, process.env.MAIL_IMAP_USER ?? '', exclude)
+    if (why) {
       res.skipped++
-      noneRows.push({ message_id: m.messageId, owner_id: owner.id, status: 'none', received_at: m.date.toISOString() })
+      noneRows.push(noneRow(m, why))
     } else toAnalyse.push(m)
   }
 
@@ -151,7 +155,7 @@ export async function runMailScan(supabase: SupabaseClient, opts: ScanOptions = 
       res.analysed++
       if (actions.length === 0) {
         res.withoutAction++
-        noneRows.push({ message_id: m.messageId, owner_id: owner!.id, status: 'none', received_at: m.date.toISOString() })
+        noneRows.push(noneRow(m, 'Aucune action pour vous (jugé par l’IA : informatif, remerciement, démarchage…)'))
         continue
       }
       const from = m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail
