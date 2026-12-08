@@ -7,6 +7,7 @@ import { holidayName } from '@/lib/calendar/holidays'
 import { countWorkdays, boutiqueDayOptions } from '@/lib/absences/workdays'
 import { ABSENCE_COLORS, type Absence } from '@/types/absences'
 
+interface Operation { id: string; title: string; start: string; end: string; mecanique: string | null }
 interface BlockedPeriod { label: string; start: string; end: string }
 type LayoutId = 'lignes' | 'colonnes' | 'grilles'
 
@@ -47,6 +48,9 @@ export function AnnualCalendar() {
   const [blocked, setBlocked] = useState<BlockedPeriod[]>([])
   const [shop, setShop] = useState('')
   const [loading, setLoading] = useState(true)
+  const [ops, setOps] = useState<Operation[]>([])
+  const [showOps, setShowOps] = useState(true)
+  const [excluded, setExcluded] = useState<Set<string>>(new Set()) // personnes décochées
 
   useEffect(() => { // mise en page mémorisée sur ce poste
     try { const v = localStorage.getItem('relays-annual-layout'); if (v === 'lignes' || v === 'colonnes' || v === 'grilles') setLayout(v) } catch { /* noop */ }
@@ -58,7 +62,15 @@ export function AnnualCalendar() {
       fetch('/api/absences', { cache: 'no-store' }).then(r => r.json()).catch(() => []),
       fetch('/api/absences/blocked-periods', { cache: 'no-store' }).then(r => r.json()).catch(() => []),
       fetch('/api/boutique/members', { cache: 'no-store' }).then(r => r.json()).catch(() => ({})),
-    ]).then(([a, b, s]) => {
+      fetch('/api/pac-media-kit', { cache: 'no-store' }).then(r => r.json()).catch(() => []),
+    ]).then(([a, b, s, o]) => {
+      setOps((Array.isArray(o) ? o : [])
+        .filter((t: { op_category?: string }) => t.op_category === 'operation_commerciale')
+        .map((t: { id: string; title: string; op_date_debut: string | null; op_date_fin: string | null; op_mecanique: string | null }) => {
+          const start = t.op_date_debut ?? t.op_date_fin, end = t.op_date_fin ?? t.op_date_debut
+          return start && end ? { id: t.id, title: t.title, start, end, mecanique: t.op_mecanique } : null
+        })
+        .filter((x: Operation | null): x is Operation => !!x))
       setAbsences(Array.isArray(a) ? a : [])
       setBlocked(Array.isArray(b) ? b : [])
       setShop(s?.boutique?.name ?? '')
@@ -66,9 +78,29 @@ export function AnnualCalendar() {
   }, [])
 
   // Absences de l'année (les refusées sont écartées)
-  const yearAbs = useMemo(() =>
+  const allYearAbs = useMemo(() =>
     absences.filter(a => a.status !== 'Refusé' && a.start_date <= `${year}-12-31` && a.end_date >= `${year}-01-01`),
     [absences, year])
+  const peopleNames = useMemo(() => Array.from(new Set(allYearAbs.map(a => a.user?.name ?? '?'))).sort(), [allYearAbs])
+  const yearAbs = useMemo(() => allYearAbs.filter(a => !excluded.has(a.user?.name ?? '?')), [allYearAbs, excluded])
+  function toggleName(n: string) { setExcluded(prev => { const x = new Set(prev); if (x.has(n)) x.delete(n); else x.add(n); return x }) }
+
+  // Opérations commerciales de l'année, numérotées dans l'ordre de début (★1, ★2…)
+  const yearOps = useMemo(() => showOps
+    ? ops.filter(o => o.start <= `${year}-12-31` && o.end >= `${year}-01-01`).sort((a, b) => a.start.localeCompare(b.start)).map((o, i) => ({ ...o, n: i + 1 }))
+    : [], [ops, year, showOps])
+  const opsByDay = useMemo(() => {
+    const map = new Map<string, typeof yearOps>()
+    for (const o of yearOps) {
+      const from = o.start < `${year}-01-01` ? `${year}-01-01` : o.start
+      const to = o.end > `${year}-12-31` ? `${year}-12-31` : o.end
+      for (let d = new Date(from + 'T00:00:00'); ds(d.getFullYear(), d.getMonth(), d.getDate()) <= to; d.setDate(d.getDate() + 1)) {
+        const k = ds(d.getFullYear(), d.getMonth(), d.getDate())
+        map.set(k, [...(map.get(k) ?? []), o])
+      }
+    }
+    return map
+  }, [yearOps, year])
   const codes = useMemo(() => buildCodes(yearAbs.map(a => a.user?.name ?? '?')), [yearAbs])
 
   const byDay = useMemo(() => {
@@ -90,13 +122,16 @@ export function AnnualCalendar() {
   // Fond d'un jour : bloqué (rouge) > férié (violet) > dimanche (gris) > blanc
   function dayInfo(m: number, d: number) {
     const date = ds(year, m, d), wd = new Date(year, m, d).getDay()
-    const ferie = holidayName(date), bl = blockedLabel(date), list = byDay.get(date) ?? []
+    const ferie = holidayName(date), bl = blockedLabel(date), list = byDay.get(date) ?? [], dayOps = opsByDay.get(date) ?? []
     return {
-      date, wd, ferie, bl, list,
-      bg: bl ? '#FECACA' : ferie ? '#F5D0FE' : wd === 0 ? '#E5E7EB' : '#FFFFFF',
-      title: [ferie, bl ? `Demande impossible : ${bl}` : null, ...list.map(a => `${a.user?.name} · ${a.type}`)].filter(Boolean).join('\n'),
+      date, wd, ferie, bl, list, ops: dayOps,
+      bg: bl ? '#FECACA' : ferie ? '#F5D0FE' : dayOps.length ? '#FCE4E8' : wd === 0 ? '#E5E7EB' : '#FFFFFF',
+      title: [ferie, bl ? `Demande impossible : ${bl}` : null, ...dayOps.map(o => `★ ${o.title}`), ...list.map(a => `${a.user?.name} · ${a.type}`)].filter(Boolean).join('\n'),
     }
   }
+  const OpMarks = ({ x, size }: { x: { ops: { n: number }[] }; size: number }) => x.ops.length ? (
+    <span className="font-bold" style={{ fontSize: `${size}px`, color: '#B4233A' }}>{x.ops.map(o => `★${o.n}`).join(' ')}</span>
+  ) : null
   const Badge = ({ a, size }: { a: Absence; size: number }) => (
     <span className="inline-block text-center font-bold text-white rounded-[1px] px-[1.5px] leading-[1.25]"
       style={{ fontSize: `${size}px`, backgroundColor: ABSENCE_COLORS[a.type], opacity: a.status.includes('attente') ? 0.55 : 1 }}>
@@ -128,7 +163,11 @@ export function AnnualCalendar() {
         <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#F5D0FE', border: '1px solid #E879F9' }} />Jour férié</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#E5E7EB' }} />Dimanche</span>
         <span className="text-gray-500">Pastille pâle = en attente de validation</span>
+        {yearOps.length > 0 && <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#FCE4E8', border: '1px solid #E0596A' }} /><strong style={{ color: '#B4233A' }}>★</strong> Opération commerciale</span>}
       </div>
+      {yearOps.length > 0 && (
+        <p className="mt-1 text-gray-700"><strong>Opérations :</strong> {yearOps.map(o => `★${o.n} ${o.title} (${o.start === o.end ? fmt(o.start) : `${fmt(o.start)} → ${fmt(o.end)}`})`).join(' · ')}</p>
+      )}
       {layout !== 'lignes' && codes.size > 0 && (
         <p className="mt-1 text-gray-700"><strong>Initiales :</strong> {Array.from(codes.entries()).map(([n, c]) => `${c} = ${n}`).join(' · ')}</p>
       )}
@@ -165,6 +204,7 @@ export function AnnualCalendar() {
                       <div className="flex items-center gap-[2px] px-[2px] h-full overflow-hidden">
                         <span className="w-[8px] flex-shrink-0 text-center font-semibold" style={{ fontSize: '6px', color: '#6B7280' }}>{WEEKDAY_LETTER[x.wd]}</span>
                         {x.ferie && <span className="truncate text-[5.5px] text-fuchsia-800 max-w-[34%]">{x.ferie}</span>}
+                        <OpMarks x={x} size={5.8} />
                         {x.list.slice(0, 5).map(a => <Badge key={a.id} a={a} size={5.8} />)}
                         {x.list.length > 5 && <span className="font-bold" style={{ fontSize: '5.5px' }}>+{x.list.length - 5}</span>}
                       </div>
@@ -207,6 +247,7 @@ export function AnnualCalendar() {
                             <td key={c} className="border border-gray-300 align-top p-0 overflow-hidden" style={{ backgroundColor: x.bg }} title={x.title}>
                               <div className="font-semibold leading-none px-[2px] pt-[1px]" style={{ fontSize: '7px', color: '#374151' }}>{d}</div>
                               <div className="flex flex-wrap gap-[1px] px-[1px] pt-[1px]">
+                                <OpMarks x={x} size={5.8} />
                                 {x.list.slice(0, 4).map(a => <Badge key={a.id} a={a} size={5.8} />)}
                                 {x.list.length > 4 && <span className="font-bold" style={{ fontSize: '5.5px' }}>+{x.list.length - 4}</span>}
                               </div>
@@ -252,6 +293,7 @@ export function AnnualCalendar() {
                       <td key={i} className="border border-gray-300 align-top p-0 overflow-hidden" style={{ backgroundColor: x.bg }} title={x.title}>
                         <div className="leading-none px-[1px]" style={{ fontSize: '5.5px', color: '#6B7280' }}>{WEEKDAY_LETTER[x.wd]}</div>
                         <div className="flex flex-col gap-[0.5px] px-[0.5px]">
+                          <OpMarks x={x} size={5.6} />
                           {x.list.slice(0, 3).map(a => <Badge key={a.id} a={a} size={5.6} />)}
                           {x.list.length > 3 && <span className="text-center font-bold leading-none" style={{ fontSize: '5.5px', color: '#374151' }}>+{x.list.length - 3}</span>}
                         </div>
@@ -343,6 +385,22 @@ export function AnnualCalendar() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-3 print:hidden">
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mr-1">Personnes</span>
+        {peopleNames.length === 0 && <span className="text-xs text-muted-foreground">Aucune absence cette année</span>}
+        {peopleNames.map(n => (
+          <label key={n} className={`text-xs px-2.5 py-1 rounded-full border cursor-pointer select-none ${excluded.has(n) ? 'border-border text-muted-foreground line-through' : 'border-transparent text-white'}`}
+            style={excluded.has(n) ? {} : { backgroundColor: 'var(--accent)' }}>
+            <input type="checkbox" className="sr-only" checked={!excluded.has(n)} onChange={() => toggleName(n)} />{n}
+          </label>
+        ))}
+        {peopleNames.length > 0 && (
+          <button onClick={() => setExcluded(excluded.size ? new Set() : new Set(peopleNames))} className="text-xs underline text-muted-foreground">{excluded.size ? 'Tout cocher' : 'Tout décocher'}</button>
+        )}
+        <label className="inline-flex items-center gap-1.5 text-sm ml-3 cursor-pointer">
+          <input type="checkbox" checked={showOps} onChange={e => setShowOps(e.target.checked)} /> Afficher les opérations commerciales ({ops.filter(o => o.start <= `${year}-12-31` && o.end >= `${year}-01-01`).length})
+        </label>
+      </div>
       <div className="flex flex-wrap items-center gap-2 mb-4 print:hidden">
         <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mr-1">Mise en page</span>
         {LAYOUTS.map(l => (
