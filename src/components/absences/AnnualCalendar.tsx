@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Printer, ArrowLeft, Loader2 } from 'lucide-react'
+import { isoWeekNumber } from '@/lib/calendar/weekNumber'
 import { holidayName } from '@/lib/calendar/holidays'
 import { countWorkdays, boutiqueDayOptions } from '@/lib/absences/workdays'
 import { ABSENCE_COLORS, type Absence } from '@/types/absences'
@@ -129,9 +130,12 @@ export function AnnualCalendar() {
       title: [ferie, bl ? `Demande impossible : ${bl}` : null, ...dayOps.map(o => `★ ${o.title}`), ...list.map(a => `${a.user?.name} · ${a.type}`)].filter(Boolean).join('\n'),
     }
   }
-  const OpMarks = ({ x, size }: { x: { ops: { n: number }[] }; size: number }) => x.ops.length ? (
-    <span className="font-bold" style={{ fontSize: `${size}px`, color: '#B4233A' }}>{x.ops.map(o => `★${o.n}`).join(' ')}</span>
+  const OpMarks = ({ x, size, chars }: { x: { ops: { n: number; title: string }[] }; size: number; chars: number }) => x.ops.length ? (
+    <span className="font-bold leading-[1.15] overflow-hidden" style={{ fontSize: `${size}px`, color: '#B4233A' }}>
+      {x.ops.map(o => `★${o.n} ${o.title.slice(0, chars).trim()}${o.title.length > chars ? '…' : ''}`).join(' · ')}
+    </span>
   ) : null
+  const weekOf = (m: number, d: number) => isoWeekNumber(new Date(year, m, d))
   const Badge = ({ a, size }: { a: Absence; size: number }) => (
     <span className="inline-block text-center font-bold text-white rounded-[1px] px-[1.5px] leading-[1.25]"
       style={{ fontSize: `${size}px`, backgroundColor: ABSENCE_COLORS[a.type], opacity: a.status.includes('attente') ? 0.55 : 1 }}>
@@ -162,6 +166,7 @@ export function AnnualCalendar() {
         <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#FECACA', border: '1px solid #F87171' }} />Demande de congés impossible</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#F5D0FE', border: '1px solid #E879F9' }} />Jour férié</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#E5E7EB' }} />Dimanche</span>
+        <span className="inline-flex items-center gap-1"><b style={{ color: '#1D4ED8' }}>S12</b> Numéro de semaine</span>
         <span className="text-gray-500">Pastille pâle = en attente de validation</span>
         {yearOps.length > 0 && <span className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: '#FCE4E8', border: '1px solid #E0596A' }} /><strong style={{ color: '#B4233A' }}>★</strong> Opération commerciale</span>}
       </div>
@@ -203,8 +208,9 @@ export function AnnualCalendar() {
                     <td key={m} className="border border-gray-300 p-0 overflow-hidden" style={{ backgroundColor: x.bg }} title={x.title}>
                       <div className="flex items-center gap-[2px] px-[2px] h-full overflow-hidden">
                         <span className="w-[8px] flex-shrink-0 text-center font-semibold" style={{ fontSize: '6px', color: '#6B7280' }}>{WEEKDAY_LETTER[x.wd]}</span>
+                        {x.wd === 1 && <span className="flex-shrink-0 font-bold" style={{ fontSize: '5.5px', color: '#1D4ED8' }}>S{weekOf(m, d)}</span>}
                         {x.ferie && <span className="truncate text-[5.5px] text-fuchsia-800 max-w-[34%]">{x.ferie}</span>}
-                        <OpMarks x={x} size={5.8} />
+                        <OpMarks x={x} size={5.8} chars={16} />
                         {x.list.slice(0, 5).map(a => <Badge key={a.id} a={a} size={5.8} />)}
                         {x.list.length > 5 && <span className="font-bold" style={{ fontSize: '5.5px' }}>+{x.list.length - 5}</span>}
                       </div>
@@ -236,10 +242,11 @@ export function AnnualCalendar() {
               <div key={m}>
                 <p className="text-center font-bold bg-gray-100 border border-gray-300 border-b-0 py-0.5" style={{ fontSize: '10px' }}>{MONTHS[m]} {year}</p>
                 <table className="w-full border-collapse table-fixed">
-                  <thead><tr>{['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => <th key={i} className="border border-gray-300 bg-gray-50 text-[7px] py-px">{l}</th>)}</tr></thead>
+                  <thead><tr><th className="w-[16px] border border-gray-300 bg-blue-50 text-[6px] py-px text-blue-700">Sem.</th>{['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => <th key={i} className="border border-gray-300 bg-gray-50 text-[7px] py-px">{l}</th>)}</tr></thead>
                   <tbody>
                     {Array.from({ length: cells.length / 7 }, (_, r) => (
                       <tr key={r} style={{ height: '11mm' }}>
+                        <th className="border border-gray-300 bg-blue-50 text-blue-700 text-[6.5px] font-bold align-middle">{weekOf(m, cells.slice(r * 7, r * 7 + 7).find(Boolean) as number)}</th>
                         {cells.slice(r * 7, r * 7 + 7).map((d, c) => {
                           if (!d) return <td key={c} className="border border-gray-200 bg-gray-50" />
                           const x = dayInfo(m, d)
@@ -247,7 +254,7 @@ export function AnnualCalendar() {
                             <td key={c} className="border border-gray-300 align-top p-0 overflow-hidden" style={{ backgroundColor: x.bg }} title={x.title}>
                               <div className="font-semibold leading-none px-[2px] pt-[1px]" style={{ fontSize: '7px', color: '#374151' }}>{d}</div>
                               <div className="flex flex-wrap gap-[1px] px-[1px] pt-[1px]">
-                                <OpMarks x={x} size={5.8} />
+                                <OpMarks x={x} size={5.4} chars={14} />
                                 {x.list.slice(0, 4).map(a => <Badge key={a.id} a={a} size={5.8} />)}
                                 {x.list.length > 4 && <span className="font-bold" style={{ fontSize: '5.5px' }}>+{x.list.length - 4}</span>}
                               </div>
@@ -291,9 +298,12 @@ export function AnnualCalendar() {
                     const x = dayInfo(m, d)
                     return (
                       <td key={i} className="border border-gray-300 align-top p-0 overflow-hidden" style={{ backgroundColor: x.bg }} title={x.title}>
-                        <div className="leading-none px-[1px]" style={{ fontSize: '5.5px', color: '#6B7280' }}>{WEEKDAY_LETTER[x.wd]}</div>
+                        <div className="leading-none px-[1px] flex justify-between" style={{ fontSize: '5.5px', color: '#6B7280' }}>
+                          <span>{WEEKDAY_LETTER[x.wd]}</span>
+                          {x.wd === 1 && <b style={{ color: '#1D4ED8' }}>S{weekOf(m, d)}</b>}
+                        </div>
                         <div className="flex flex-col gap-[0.5px] px-[0.5px]">
-                          <OpMarks x={x} size={5.6} />
+                          <OpMarks x={x} size={5} chars={7} />
                           {x.list.slice(0, 3).map(a => <Badge key={a.id} a={a} size={5.6} />)}
                           {x.list.length > 3 && <span className="text-center font-bold leading-none" style={{ fontSize: '5.5px', color: '#374151' }}>+{x.list.length - 3}</span>}
                         </div>
