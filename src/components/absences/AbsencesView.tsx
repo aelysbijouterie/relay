@@ -246,7 +246,7 @@ export function AbsencesView() {
               <Ban className="w-4 h-4" /> Périodes d'activité
             </button>
           )}
-          {me?.is_boutique_account && (
+          {(
             <Link href="/conges/annuel"
               className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium border border-border hover:bg-muted transition-colors" title="Planning de l'année, imprimable sur 2 pages A4 paysage">
               <Printer className="w-4 h-4" /> Vue annuelle
