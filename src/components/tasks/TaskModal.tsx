@@ -16,6 +16,7 @@ import { useTaskStore } from '@/store/tasks'
 import { updateTaskStatus } from '@/lib/actions/tasks'
 import { PRIORITY_COLORS, STATUS_COLORS, STATUS_LABELS, TASK_STATUSES } from '@/types'
 import type { OpCategory } from '@/types/pacMediaKit'
+import { TempoPanel } from './TempoPanel'
 import { OP_CATEGORY_LABELS, OP_CATEGORY_COLORS, canUsePacMediaKit } from '@/types/pacMediaKit'
 import type { Task, TaskStatus } from '@/types'
 import { toast } from 'sonner'
@@ -1024,6 +1025,11 @@ export function TaskModal({ task, open, onClose, currentUserName }: TaskModalPro
                           {task.op_commentaires && <p><span className="text-muted-foreground">Commentaires :</span> {task.op_commentaires}</p>}
                         </div>
                       )}
+                      {task.op_category === 'operation_commerciale' && <TempoPanel key={task.id} taskId={task.id} onSaved={v => {
+                        // Le formulaire « Modifier » doit repartir des valeurs enregistrées, sinon il les écraserait avec les anciennes.
+                        setEditOpDateDebut(v.date_debut); setEditOpDateFin(v.date_fin); setEditOpMecanique(v.mecanique); setEditOpCgv(v.cgv)
+                        refresh()
+                      }} />}
                       {task.op_category === 'media_kit' && (
                         <div className="space-y-1.5 text-sm">
                           {task.op_montant != null && <p><span className="text-muted-foreground">Montant :</span> {task.op_montant} €</p>}

@@ -1,4 +1,5 @@
 import type { TempoOperation } from './logic'
+import type { TempoFiche } from './fiche'
 
 // Appels vers Tempo (https://pac-aelys.vercel.app). Accès protégé par un secret partagé (TEMPO_SYNC_SECRET ici,
 // RELAYS_SYNC_SECRET côté Tempo : même valeur). RELAYS ne modifie jamais les dates ni les étapes de Tempo,
@@ -26,6 +27,12 @@ export async function listTempoOperations(): Promise<TempoOperation[]> {
   return Array.isArray(j) ? j : (j.operations ?? [])
 }
 
+/** Opérations et types d'opération. `types` absent = Tempo pas encore à jour pour recevoir la fiche complète. */
+export async function getTempoData(): Promise<{ operations: TempoOperation[]; types?: string[] }> {
+  const j = await call('/api/sync/operations') as { operations?: TempoOperation[]; types?: string[] }
+  return { operations: j.operations ?? [], types: j.types }
+}
+
 export interface TempoUpsert {
   relays_task_id: string
   /** Opération déjà liée : Tempo ne change alors NI son nom NI ses dates, il enregistre seulement les infos RELAYS ci-dessous. */
@@ -38,6 +45,8 @@ export interface TempoUpsert {
   relays: { date_debut: string | null; date_fin: string | null; conflit: string | null }
   /** Demande à Tempo de retirer le lien avec cette carte (liée par erreur à une autre édition) : relays_task_id, dates et alerte effacés. */
   delier?: boolean
+  /** Champs détaillés remplis sur la carte, utilisés uniquement à la création de l'opération. */
+  fiche?: TempoFiche
 }
 
 export async function upsertTempoOperation(p: TempoUpsert): Promise<{ id: string }> {

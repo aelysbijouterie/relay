@@ -52,7 +52,7 @@ async function loadTemplate(supabase: SupabaseClient) {
 /**
  * Synchronisation RELAYS ⇄ Tempo (sans aucun e-mail automatique vers l'extérieur : seule la responsable est prévenue d'une dissonance).
  *  1. rapproche cartes et opérations (lien enregistré, sinon même nom) ;
- *  2. opération Tempo sans carte → carte RELAYS ; carte RELAYS sans opération → opération Tempo ;
+ *  2. opération Tempo sans carte → carte RELAYS (l’inverse passe par le bouton « Envoyer vers Tempo ») ;
  *  3. dates différentes → dissonance (rouge dans RELAYS et Tempo + e-mail), rien n'est écrasé ;
  *  4. Tempo → RELAYS : CGV, mécanique (si vide), échéance de l'étape en cours, échéances et cases des sous-tâches.
  */
@@ -87,12 +87,11 @@ export async function runTempoSync(supabase: SupabaseClient): Promise<TempoSyncR
   const opPeriod = (o: TempoOperation) => ({ debut: day(o.date_debut), fin: day(o.date_fin) })
 
   // 0. Carte liée par erreur à une autre édition (ex. « L'Anniversaire 2027 » liée à l'opération Tempo 2026) : on délie, l'alerte rouge disparaît.
-  const unlinkedOps = new Set<string>()
-  for (const [taskId, link] of [...links]) {
+    for (const [taskId, link] of [...links]) {
     const card = cardsById.get(taskId); const op = opsById.get(link.tempo_operation_id)
     if (!card || !op || sameEdition(cardPeriod(card), opPeriod(op))) continue
     await supabase.from('tempo_links').delete().eq('task_id', taskId)
-    links.delete(taskId); linkedOps.delete(link.tempo_operation_id); unlinkedOps.add(link.tempo_operation_id)
+    links.delete(taskId); linkedOps.delete(link.tempo_operation_id);
     try { await upsertTempoOperation({ relays_task_id: taskId, tempo_operation_id: op.id, nom: op.nom, date_debut: op.date_debut, date_fin: op.date_fin, mecanique: op.mecanique, relays: { date_debut: null, date_fin: null, conflit: null }, delier: true }) }
     catch (e) { res.notes.push(`« ${card.title} » : Tempo n’a pas pu retirer l’ancien lien (${e instanceof Error ? e.message : 'erreur'})`) }
     res.notes.push(`« ${card.title} » déliée de l’opération Tempo « ${op.nom} » (${op.date_debut ?? '?'} → ${op.date_fin ?? '?'}) : ce n’est pas la même édition`)
@@ -137,19 +136,8 @@ export async function runTempoSync(supabase: SupabaseClient): Promise<TempoSyncR
     }
   }
 
-  // 2b. Carte RELAYS sans opération → opération Tempo
-  for (const c of cards) {
-    if (links.has(c.id)) continue
-    const start = day(c.op_date_debut); const end = day(c.op_date_fin)
-    const nom = parseOperationName(c.title)
-    if (!start || !end || /\[date\]/i.test(c.title) || nom.length < 3) { res.notes.push(`« ${c.title} » : renseignez le titre et les dates de début et de fin pour l’envoyer vers Tempo`); continue }
-    try {
-      const { id } = await upsertTempoOperation({ relays_task_id: c.id, nom, date_debut: start, date_fin: end, mecanique: c.op_mecanique, relays: { date_debut: start, date_fin: end, conflit: null } })
-      const back = opsById.get(id)
-      if (unlinkedOps.has(id) || (back && !sameEdition({ debut: start, fin: end }, opPeriod(back)))) { res.notes.push(`« ${c.title} » : Tempo a renvoyé l’opération d’une autre édition au lieu d’en créer une nouvelle (Tempo doit gérer « delier »)`); continue }
-      if (await saveLink(c.id, id)) res.createdInTempo++
-    } catch (e) { res.notes.push(`« ${c.title} » non envoyée à Tempo : ${e instanceof Error ? e.message : 'erreur'}`) }
-  }
+  // 2b. Une carte RELAYS sans opération n'est PLUS envoyée automatiquement : c'est le bouton « Envoyer vers Tempo »
+  //     de la carte qui la crée (api/tasks/[id]/tempo).
 
   // 3 et 4. Cartes liées
   const linkedIds = [...links.keys()].filter(id => cardsById.has(id) && opsById.has(links.get(id)!.tempo_operation_id))

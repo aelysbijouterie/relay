@@ -209,7 +209,7 @@ export function NewTaskModal({ open, onClose, onCreated, currentDepartmentId, de
         toast.error('Carte créée, mais un élément (liste/fichier) n\'a pas pu être ajouté')
       }
 
-      // Opération commerciale (catégorie ou modèle) : création immédiate dans Tempo (sinon au prochain passage, dans l'heure).
+      // Opération commerciale : rapprochement immédiat avec une opération Tempo de même nom (l'envoi se fait par le bouton de la carte).
       if (opCategory === 'operation_commerciale' || checklist.some(i => /^réalisation des visuels$/i.test(i.title.trim()))) {
         fetch('/api/tempo/sync', { method: 'POST' }).catch(() => {})
       }
