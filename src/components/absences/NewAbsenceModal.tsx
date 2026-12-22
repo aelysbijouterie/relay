@@ -157,7 +157,8 @@ export function NewAbsenceModal({ absence, operations = [], allowedTypes, boutiq
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-card rounded-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}
+      {/* La fenêtre ne dépasse jamais l'écran : elle défile, et le bouton d'envoi reste visible en bas. */}
+      <div className="bg-card rounded-2xl w-full max-w-md p-6 max-h-[calc(100vh-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}
         style={{ boxShadow: '0 30px 80px rgba(20,30,40,0.2)' }}>
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-extrabold tracking-tight">{editing ? 'Modifier les dates' : 'Poser une demande'}</h2>
@@ -368,11 +369,13 @@ export function NewAbsenceModal({ absence, operations = [], allowedTypes, boutiq
             </div>
           )}
 
+          <div className="sticky -bottom-6 z-10 -mx-6 -mb-6 px-6 pt-3 pb-4 bg-card border-t border-border">
           <button onClick={submit} disabled={saving || blocked}
             className="w-full py-2.5 rounded-xl text-white text-sm font-bold disabled:opacity-50 transition-transform hover:scale-[1.01]"
             style={{ backgroundColor: 'var(--accent)' }}>
             {saving ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : editing ? 'Envoyer la modification' : isReport ? 'Signaler l\'absence' : recurring ? 'Enregistrer le planning' : type === 'Alternance' ? 'Enregistrer la période' : 'Envoyer la demande'}
           </button>
+          </div>
         </div>
       </div>
     </div>
